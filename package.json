@@ -18,6 +18,7 @@
     "dev": "node esbuild.config.mjs",
     "build": "node esbuild.config.mjs production && npm run build-types",
     "build-types": "tsc -p tsconfig.types.json",
+    "deploy": "npm run build && node scripts/deploy-local.mjs",
     "typecheck": "node --max-old-space-size=6144 node_modules/.bin/tsc -noEmit -skipLibCheck",
     "build-docs": "node scripts/gen-patch-schema.mjs && jsonnet -J docs/src/lib/ -S docs/src/openapi.jsonnet -o docs/openapi.yaml",
     "serve-docs": "npx serve docs",
