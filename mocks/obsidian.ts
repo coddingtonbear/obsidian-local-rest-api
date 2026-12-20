@@ -16,7 +16,7 @@ class Stat {
   type: "file" | "folder" = "file";
 }
 
-class DataAdapter {
+export class DataAdapter {
   _exists = true;
   _read = "";
   _readBinary = new ArrayBuffer(0);
@@ -66,12 +66,28 @@ class DataAdapter {
   }
 }
 
+/** The desktop adapter: the one that knows where the vault lives on disk. A test
+ *  that wants the on-disk config-dir check to run swaps this in for the vault's
+ *  default `DataAdapter`, which stands in for a platform with no real-path access. */
+export class FileSystemAdapter extends DataAdapter {
+  constructor(private basePath = "/vault") {
+    super();
+  }
+
+  getBasePath(): string {
+    return this.basePath;
+  }
+}
+
 export class Vault {
+  configDir = ".obsidian";
   _getAbstractFileByPath: TFile | null = new TFile();
   _read = "";
   _cachedRead = "";
   _files: TFile[] = [new TFile()];
   _markdownFiles: TFile[] = [];
+  _create: [string, string] | undefined;
+  _createdFolders: string[] = [];
 
   adapter = new DataAdapter();
 
@@ -83,7 +99,18 @@ export class Vault {
     return this._cachedRead;
   }
 
-  async createFolder(path: string): Promise<void> {}
+  _modify: [string, string] | undefined;
+
+  async modify(file: TFile, content: string): Promise<void> {
+    this._modify = [file.path, content];
+    // Mirror the adapter-level record too, so assertions written against either
+    // spelling of "what got written" keep working.
+    this.adapter._write = [file.path, content];
+  }
+
+  async createFolder(path: string): Promise<void> {
+    this._createdFolders.push(path);
+  }
 
   getFiles(): TFile[] {
     return this._files;
@@ -95,6 +122,74 @@ export class Vault {
 
   getAbstractFileByPath(path: string): TFile {
     return this._getAbstractFileByPath;
+  }
+
+  async create(path: string, content: string): Promise<TFile> {
+    this._create = [path, content];
+    const file = new TFile();
+    file.path = path;
+    file.basename = (path.split("/").pop() ?? path).replace(/\.md$/, "");
+    return file;
+  }
+
+  _listeners: Map<string, ((...data: unknown[]) => unknown)[]> = new Map();
+
+  on(event: string, callback: (...data: unknown[]) => unknown): void {
+    if (!this._listeners.has(event)) {
+      this._listeners.set(event, []);
+    }
+    this._listeners.get(event)!.push(callback);
+  }
+
+  off(event: string, callback: (...data: unknown[]) => unknown): void {
+    const listeners = this._listeners.get(event);
+    if (listeners) {
+      const index = listeners.indexOf(callback);
+      if (index !== -1) {
+        listeners.splice(index, 1);
+      }
+    }
+  }
+
+  // Helper method for tests to simulate vault events -- `rename`, `delete` --
+  // with whatever arguments Obsidian would pass.
+  _emit(event: string, ...data: unknown[]): void {
+    const listeners = this._listeners.get(event);
+    if (listeners) {
+      listeners.forEach((cb) => cb(...data));
+    }
+  }
+}
+
+class FileManager {
+  _trashFile: TFile | undefined;
+
+  async trashFile(file: TFile): Promise<void> {
+    this._trashFile = file;
+  }
+}
+
+export class Component {
+  load(): void {}
+  unload(): void {}
+}
+
+export class Plugin {
+  app?: App;
+  manifest?: PluginManifest;
+}
+
+export class MarkdownRenderer {
+  static _rendered = "<p>rendered</p>";
+
+  static async render(
+    app: App,
+    markdown: string,
+    el: HTMLElement,
+    sourcePath: string,
+    component: Component,
+  ): Promise<void> {
+    el.innerHTML = MarkdownRenderer._rendered;
   }
 }
 
@@ -122,6 +217,8 @@ export class CachedMetadata {
 export class MetadataCache {
   _getFileCache: CachedMetadata | null = new CachedMetadata();
   _listeners: Map<string, ((...data: unknown[]) => unknown)[]> = new Map();
+  resolvedLinks: Record<string, Record<string, number>> = {};
+  unresolvedLinks: Record<string, Record<string, number>> = {};
 
   getFileCache(file: TFile): CachedMetadata | null {
     return this._getFileCache;
@@ -144,11 +241,19 @@ export class MetadataCache {
     }
   }
 
-  // Helper method for tests to simulate cache change events
-  _emitChanged(file: TFile): void {
-    const listeners = this._listeners.get("changed");
+  // Helper method for tests to simulate cache change events. Obsidian passes the
+  // file's new content as the second argument, which callers use to tell an update
+  // for their own write apart from one for an unrelated revision.
+  _emitChanged(file: TFile, data = ""): void {
+    this._emit("changed", file, data);
+  }
+
+  // Fires any other cache event by name -- `resolve`, `resolved`, `deleted` --
+  // with whatever arguments Obsidian would pass.
+  _emit(event: string, ...data: unknown[]): void {
+    const listeners = this._listeners.get(event);
     if (listeners) {
-      listeners.forEach((cb) => cb(file));
+      listeners.forEach((cb) => cb(...data));
     }
   }
 }
@@ -165,6 +270,54 @@ export class Workspace {
   getActiveFile(): TFile {
     return new TFile();
   }
+
+  _listeners: Map<string, ((...data: unknown[]) => unknown)[]> = new Map();
+
+  on(event: string, callback: (...data: unknown[]) => unknown): void {
+    if (!this._listeners.has(event)) {
+      this._listeners.set(event, []);
+    }
+    this._listeners.get(event)!.push(callback);
+  }
+
+  off(event: string, callback: (...data: unknown[]) => unknown): void {
+    const listeners = this._listeners.get(event);
+    if (listeners) {
+      const index = listeners.indexOf(callback);
+      if (index !== -1) {
+        listeners.splice(index, 1);
+      }
+    }
+  }
+
+  _emit(event: string, ...data: unknown[]): void {
+    const listeners = this._listeners.get(event);
+    if (listeners) {
+      listeners.forEach((cb) => cb(...data));
+    }
+  }
+}
+
+class PluginManager {
+  plugins: Record<string, { settings?: Record<string, unknown> }> = {};
+
+  getPlugin(id: string): { settings?: Record<string, unknown> } | null {
+    return this.plugins[id] ?? null;
+  }
+}
+
+class InternalPluginManager {
+  plugins: Record<
+    string,
+    {
+      instance?: { description?: string; id?: string; name?: string; options?: Record<string, unknown> };
+      enabled?: boolean;
+    }
+  > = {};
+
+  getPluginById(id: string): { instance?: { options?: Record<string, unknown> } } | null {
+    return this.plugins[id] ?? null;
+  }
 }
 
 export class App {
@@ -173,6 +326,9 @@ export class App {
   vault = new Vault();
   workspace = new Workspace();
   metadataCache = new MetadataCache();
+  fileManager = new FileManager();
+  plugins = new PluginManager();
+  internalPlugins = new InternalPluginManager();
   commands = {
     commands: {} as Record<string, Command>,
 
@@ -196,14 +352,39 @@ export class FileStats {
 export class TFile {
   path = "somefile.md";
   basename = "somefile";
+  extension = "md";
   stat: FileStats = new FileStats();
 }
 
+export class TFolder {
+  path = "somefolder";
+}
+
 export class PluginManifest {
+  id = "";
+  name = "";
   version = "";
 }
 
-export class SettingTab {}
+export class SettingTab {
+  /** Stand-in for the element Obsidian gives a settings tab; tests only need
+   *  the `classList.add` call `getSettingDefinitions` makes on it. */
+  containerEl = {
+    classList: { add: (): void => {} },
+  } as unknown as HTMLElement;
+
+  constructor(public app?: App, public plugin?: Plugin) {}
+}
+
+export class PluginSettingTab extends SettingTab {}
+
+export const _languageMock = {
+  value: "en",
+};
+
+export function getLanguage(): string {
+  return _languageMock.value;
+}
 
 export const apiVersion = "1.0.0";
 
@@ -238,4 +419,11 @@ export function prepareSimpleSearch(
     return _prepareSimpleSearchMock.behavior(query);
   }
   return () => null;
+}
+
+export function normalizePath(path: string): string {
+  return path
+    .replace(/\\/g, "/")
+    .replace(/\/+/g, "/")
+    .replace(/^\/+|\/+$/g, "");
 }

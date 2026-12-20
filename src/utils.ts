@@ -1,65 +1,19 @@
-import { CachedMetadata, HeadingCache } from "obsidian";
-import { HeadingBoundary } from "./types";
-import forge from "node-forge";
+import { createHash, timingSafeEqual } from "crypto";
 
-export function findHeadingBoundary(
-  fileCache: CachedMetadata,
-  headingPath: string[],
-): HeadingBoundary | null {
-  const reversedHeadingPath = [...headingPath].reverse();
-  const cursorHeadingPath: HeadingCache[] = [];
-
-  for (const [headingIdx, heading] of fileCache.headings.entries()) {
-    cursorHeadingPath[heading.level] = heading;
-    cursorHeadingPath.splice(heading.level + 1);
-
-    const reversedCurrentCursor = [
-      ...cursorHeadingPath.map((h) => h.heading),
-    ].reverse();
-    let matchesRequestedHeading = true;
-    for (const [idx, element] of reversedHeadingPath.entries()) {
-      if (reversedCurrentCursor[idx] != element) {
-        matchesRequestedHeading = false;
-        break;
-      }
-    }
-
-    if (matchesRequestedHeading) {
-      const start = heading.position.end;
-      const endHeading = fileCache.headings
-        .slice(headingIdx + 1)
-        .find((endHeading) => endHeading.level <= heading.level);
-      const end = endHeading?.position.start;
-
-      return {
-        start,
-        end,
-      };
-    }
-  }
-
-  return null;
-}
-
-export function getSplicePosition(
-  fileLines: string[],
-  heading: HeadingBoundary,
-  insert: boolean,
-  ignoreNewLines: boolean,
-): number {
-  let splicePosition =
-    insert === false
-      ? (heading.end?.line ?? fileLines.length)
-      : heading.start.line + 1;
-
-  if (!ignoreNewLines || insert) {
-    return splicePosition;
-  }
-
-  while (fileLines[splicePosition - 1] === "") {
-    splicePosition--;
-  }
-  return splicePosition;
+/**
+ * Whether two strings are equal, decided in time that depends on neither where
+ * they first differ nor how long the expected one is.
+ *
+ * A plain `===` stops at the first differing character, so a caller who can
+ * time responses learns how much of a guess was right. `timingSafeEqual`
+ * compares in constant time but throws on buffers of unequal length, and a
+ * length check in front of it would leak the expected length instead. Both
+ * sides are therefore hashed to SHA-256 first: the digests always have the
+ * same length, and equal digests mean equal strings for any practical input.
+ */
+export function constantTimeEquals(a: string, b: string): boolean {
+  const digest = (value: string) => createHash("sha256").update(value, "utf8").digest();
+  return timingSafeEqual(digest(a), digest(b));
 }
 
 export function toArrayBuffer(
@@ -89,29 +43,4 @@ export function toArrayBuffer(
 
   const encoder = new TextEncoder();
   return encoder.encode(JSON.stringify(arr)).buffer;
-}
-
-export function getCertificateValidityDays(
-  certificate: forge.pki.Certificate,
-): number {
-  return (
-    (certificate.validity.notAfter.getTime() - new Date().getTime()) /
-    (1000 * 3600 * 24)
-  );
-}
-
-export function getCertificateIsUptoStandards(
-  certificate: forge.pki.Certificate,
-): boolean {
-  const extension: Record<string, unknown> =
-    certificate.getExtension("subjectAltName");
-  let hasStandardsFlaw = false;
-  if (extension && extension.altNames) {
-    (extension.altNames as Record<string, unknown>[]).forEach((altName) => {
-      if (altName.type === 7 && altName.value === "\x00\x00\x00\x00") {
-        hasStandardsFlaw = true;
-      }
-    });
-  }
-  return !hasStandardsFlaw;
 }

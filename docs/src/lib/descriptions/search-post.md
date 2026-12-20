@@ -2,10 +2,6 @@ Evaluates a provided query against each file in your vault.
 
 This endpoint supports multiple query formats.  Your query should be specified in your request's body, and will be interpreted according to the `Content-type` header you specify from the below options. Additional query formats may be added in the future.
 
-# Dataview DQL (`application/vnd.olrapi.dataview.dql+txt`)
-
-Accepts a `TABLE`-type Dataview query as a text string.  See [Dataview](https://blacksmithgu.github.io/obsidian-dataview/query/queries/)'s query documentation for information on how to construct a query.
-
 # JsonLogic (`application/vnd.olrapi.jsonlogic+json`)
 
 Accepts a JsonLogic query specified as JSON.  See [JsonLogic](https://jsonlogic.com/operations.html)'s documentation for information about the base set of operators available, but in addition to those operators the following operators are available:
@@ -17,9 +13,12 @@ Returns only non-falsy results.  "Non-falsy" here treats the following values as
 
 - `false`
 - `null` or `undefined`
-- `0`
+- `0` (and `NaN`)
+- `""`
 - `[]`
 - `{}`
+
+This matters most for a query that selects a value rather than testing a condition. `{"var": "frontmatter.aliases"}` returns the notes whose `aliases` field has something in it; a note with `aliases: []` is left out exactly as a note with no `aliases` field at all is, so a file's absence from the results does not mean it lacks the field. To test whether a field is present, use JsonLogic's `missing` operator: `{"!": {"missing": ["frontmatter.aliases"]}}` matches every note that has the field, including those where it is `[]`, `false`, or `0`. Note that `missing` treats a field whose value is `""` or `null` (as from a frontmatter key left blank, like `aliases:`) as missing too.
 
 Files are represented as an object having the schema described
 in the Schema named 'NoteJson' at the bottom of this page.
