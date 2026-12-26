@@ -407,6 +407,11 @@ export function onDiskAccessFor(adapter: DataAdapter): OnDiskAccess | undefined 
         // follow". Anything else means the disk did not answer, and the walk
         // must not read that as "nothing there".
         if (isNothingToFollow(error)) return undefined;
+        // On Windows, a volume that cannot hold links at all (exFAT) rejects the
+        // question itself, and libuv reports that as EISDIR, for files too. That
+        // is "not a link" as well. Only readlink gets this reading: from
+        // realpath, EISDIR would still mean the disk did not say.
+        if (errorCode(error) === "EISDIR") return undefined;
         throw new UnfinishedWalkError(`readlink failed at ${absolutePath}: ${errorCode(error)}`);
       }
     },
