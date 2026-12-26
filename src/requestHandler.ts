@@ -572,7 +572,13 @@ export default class RequestHandler {
       errorCode: errorCode ?? (statusCode ?? -1) * 100,
     };
 
-    res.status(this.getStatusCode({ statusCode, errorCode })).json(response);
+    const status = this.getStatusCode({ statusCode, errorCode });
+    if (status === 401) {
+      // Required on every 401 (RFC 9110, 15.5.2). MCP clients read it to find out that
+      // the server wants a bearer token.
+      res.setHeader("WWW-Authenticate", 'Bearer realm="Obsidian Local REST API"');
+    }
+    res.status(status).json(response);
   }
 
   async root(req: express.Request, res: express.Response): Promise<void> {

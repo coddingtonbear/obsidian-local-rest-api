@@ -143,9 +143,16 @@ std.manifestYamlDoc(
     components: {
       securitySchemes: {
         apiKeyAuth: {
-          description: 'Find your API Key in your Obsidian settings\nin the "Local REST API" section under "Plugins".\n\nFailed authentication is throttled. A source that presents a wrong credential -- an incorrect API key, or an invalid, expired or spent signed URL -- ten times within a minute has its further wrong credentials refused with `429` (error code `42901`) and a `Retry-After` header until the minute is up. Requests that carry the correct key or a valid signed URL are never counted or delayed, and neither are requests that present no credential at all; they are answered `401` (or, on the routes that need no authentication, served) exactly as before. The count is kept in memory per source address and does not survive a plugin reload.\n',
+          description: 'Find your API Key in your Obsidian settings\nin the "Local REST API" section under "Plugins".\n\nEvery `401` carries a `WWW-Authenticate: Bearer` header, so a client can tell which scheme to use.\n\nFailed authentication is throttled. A source that presents a wrong credential -- an incorrect API key, or an invalid, expired or spent signed URL -- ten times within a minute has its further wrong credentials refused with `429` (error code `42901`) and a `Retry-After` header until the minute is up. Requests that carry the correct key or a valid signed URL are never counted or delayed, and neither are requests that present no credential at all; they are answered `401` (or, on the routes that need no authentication, served) exactly as before. The count is kept in memory per source address and does not survive a plugin reload.\n',
           type: 'http',
           scheme: 'bearer',
+        },
+      },
+      headers: {
+        BearerChallenge: {
+          description: 'Names the authentication scheme the server expects. Sent with every `401`.',
+          schema: { type: 'string' },
+          example: 'Bearer realm="Obsidian Local REST API"',
         },
       },
       responses: {
@@ -969,6 +976,7 @@ std.manifestYamlDoc(
             },
             '401': {
               description: 'No API key, and no valid signature for this subscription.',
+              headers: { 'WWW-Authenticate': { '$ref': '#/components/headers/BearerChallenge' } },
               content: { 'application/json': { schema: { '$ref': '#/components/schemas/Error' } } },
             },
             '429': { '$ref': '#/components/responses/TooManyAuthenticationFailures' },
@@ -1244,6 +1252,7 @@ std.manifestYamlDoc(
             },
             '401': {
               description: 'API key required.',
+              headers: { 'WWW-Authenticate': { '$ref': '#/components/headers/BearerChallenge' } },
               content: {
                 'application/json': {
                   schema: {
@@ -1438,6 +1447,7 @@ std.manifestYamlDoc(
             },
             '401': {
               description: 'API key required.',
+              headers: { 'WWW-Authenticate': { '$ref': '#/components/headers/BearerChallenge' } },
               content: {
                 'application/json': {
                   schema: {
