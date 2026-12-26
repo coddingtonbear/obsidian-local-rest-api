@@ -1,4 +1,10 @@
 components:
+  headers:
+    BearerChallenge:
+      description: "Names the authentication scheme the server expects. Sent with every `401`."
+      example: "Bearer realm=\"Obsidian Local REST API\""
+      schema:
+        type: "string"
   responses:
     TooManyAuthenticationFailures:
       content:
@@ -222,6 +228,8 @@ components:
       description: |
         Find your API Key in your Obsidian settings
         in the "Local REST API" section under "Plugins".
+        
+        Every `401` carries a `WWW-Authenticate: Bearer` header, so a client can tell which scheme to use.
         
         Failed authentication is throttled. A source that presents a wrong credential -- an incorrect API key, or an invalid, expired or spent signed URL -- ten times within a minute has its further wrong credentials refused with `429` (error code `42901`) and a `Retry-After` header until the minute is up. Requests that carry the correct key or a valid signed URL are never counted or delayed, and neither are requests that present no credential at all; they are answered `401` (or, on the routes that need no authentication, served) exactly as before. The count is kept in memory per source address and does not survive a plugin reload.
       scheme: "bearer"
@@ -1884,6 +1892,9 @@ paths:
               schema:
                 "$ref": "#/components/schemas/Error"
           description: "No API key, and no valid signature for this subscription."
+          headers:
+            WWW-Authenticate:
+              "$ref": "#/components/headers/BearerChallenge"
         "404":
           content:
             application/json:
@@ -1938,6 +1949,9 @@ paths:
               schema:
                 "$ref": "#/components/schemas/Error"
           description: "API key required."
+          headers:
+            WWW-Authenticate:
+              "$ref": "#/components/headers/BearerChallenge"
         "404":
           content:
             application/json:
@@ -2183,6 +2197,9 @@ paths:
               schema:
                 "$ref": "#/components/schemas/Error"
           description: "API key required."
+          headers:
+            WWW-Authenticate:
+              "$ref": "#/components/headers/BearerChallenge"
         "404":
           content:
             application/json:
