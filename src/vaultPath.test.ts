@@ -613,6 +613,41 @@ describe("onDiskAccessFor's readlink", () => {
     expect(access?.readlink("/disk/vault/x")).toBeUndefined();
   });
 
+  // What readlink really answers on a Windows exFAT volume: EISDIR for anything that
+  // exists, file or folder, and ENOENT for what does not.
+  function spyOnExfatReadlink(existing: string[]): void {
+    jest.spyOn(fs, "readlinkSync").mockImplementation((p) => {
+      const code = existing.includes(String(p).replace(/\\/g, "/")) ? "EISDIR" : "ENOENT";
+      throw Object.assign(new Error(code), { code });
+    });
+  }
+
+  test("EISDIR means 'not a link', as a volume without symlinks reports it", () => {
+    spyOnExfatReadlink(["/disk/vault/x"]);
+    const access = onDiskAccessFor(new FileSystemAdapter("/disk/vault"));
+    expect(access?.readlink("/disk/vault/x")).toBeUndefined();
+  });
+
+  test("on such a volume the matcher keeps ordinary notes and still refuses the config dir", () => {
+    const existing = [
+      "/disk/vault",
+      "/disk/vault/notes",
+      "/disk/vault/notes/a.md",
+      "/disk/vault/.obsidian",
+      "/disk/vault/.obsidian/app.json",
+    ];
+    spyOnExfatReadlink(existing);
+    const access = onDiskAccessFor(new FileSystemAdapter("/disk/vault"));
+    if (access === undefined) throw new Error("no on-disk access");
+    const matches = configDirMatcher(".obsidian", {
+      ...access,
+      realpath: fakeRealpath({ "/disk/vault/short": "/disk/vault/.obsidian" }, existing),
+    });
+    expect(matches("notes/a.md")).toBe(false);
+    expect(matches(".obsidian/app.json")).toBe(true);
+    expect(matches("short/app.json")).toBe(true);
+  });
+
   test("any other failure is thrown, so the walk refuses", () => {
     jest.spyOn(fs, "readlinkSync").mockImplementation(() => {
       throw Object.assign(new Error("EIO"), { code: "EIO" });
