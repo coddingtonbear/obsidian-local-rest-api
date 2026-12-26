@@ -67,5 +67,6 @@ describe("GET /tags/", () => {
   test("returns 401 without auth", async () => {
     const res = await unauthFetch("/tags/");
     expect(res.status).toBe(401);
+    expect(res.headers.get("www-authenticate")).toMatch(/^Bearer /);
   });
 });

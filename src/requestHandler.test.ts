@@ -97,9 +97,33 @@ describe("requestHandler", () => {
   }
   describe("requestIsAuthenticated", () => {
     const arbitraryAuthenticatedRoute = "/vault/";
+    const CHALLENGE = 'Bearer realm="Obsidian Local REST API"';
 
     test("missing header", async () => {
       await request(server).get(arbitraryAuthenticatedRoute).expect(401);
+    });
+    test("a 401 names the bearer scheme in WWW-Authenticate", async () => {
+      await request(server)
+        .get(arbitraryAuthenticatedRoute)
+        .expect(401)
+        .expect("WWW-Authenticate", CHALLENGE);
+      await request(server)
+        .get(arbitraryAuthenticatedRoute)
+        .set("Authorization", "Bearer of good tidings")
+        .expect(401)
+        .expect("WWW-Authenticate", CHALLENGE);
+    });
+    test("only a 401 carries WWW-Authenticate", async () => {
+      const ok = await request(server)
+        .get(arbitraryAuthenticatedRoute)
+        .set("Authorization", `Bearer ${API_KEY}`)
+        .expect(200);
+      expect(ok.headers).not.toHaveProperty("www-authenticate");
+      const missing = await request(server)
+        .get("/no-such-route/")
+        .set("Authorization", `Bearer ${API_KEY}`)
+        .expect(404);
+      expect(missing.headers).not.toHaveProperty("www-authenticate");
     });
     test("incorrect header", async () => {
       await request(server)
@@ -1403,6 +1427,7 @@ describe("requestHandler", () => {
       settings.enableSignedUrls = false;
       const result = await request(server).get(path).expect(401);
       expect(result.body.message).toMatch(/not valid/);
+      expect(result.headers["www-authenticate"]).toMatch(/^Bearer /);
     });
 
     test("a request with no signature is still refused as before", async () => {
@@ -4930,12 +4955,13 @@ describe("requestHandler", () => {
   });
 
   describe("/mcp/ routes", () => {
-    test("GET /mcp/ without auth returns 401", async () => {
-      await request(server).get("/mcp/").expect(401);
+    // MCP clients read the header to learn that the server wants a bearer token.
+    test("GET /mcp/ without auth returns 401 with a bearer challenge", async () => {
+      await request(server).get("/mcp/").expect(401).expect("WWW-Authenticate", /^Bearer /);
     });
 
-    test("POST /mcp/ without auth returns 401", async () => {
-      await request(server).post("/mcp/").expect(401);
+    test("POST /mcp/ without auth returns 401 with a bearer challenge", async () => {
+      await request(server).post("/mcp/").expect(401).expect("WWW-Authenticate", /^Bearer /);
     });
 
     test("POST /mcp/ with valid auth reaches McpHandler.handleRequest", async () => {
