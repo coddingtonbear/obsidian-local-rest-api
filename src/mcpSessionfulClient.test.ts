@@ -122,4 +122,155 @@ describe("sessionful MCP client interoperability", () => {
     expect(sessionId).toEqual(expect.any(String));
     expect(sessions.size).toBe(0);
   });
+
+  test("replays missed standalone GET notifications on Last-Event-ID without leaking across sessions", async () => {
+    const address = server.address();
+    if (!address || typeof address === "string") {
+      throw new Error("Expected numeric server port");
+    }
+    const { port } = address;
+
+    const postMcp = (
+      body: Record<string, unknown>,
+      sessionId?: string,
+    ): Promise<{ status: number; sessionId?: string }> =>
+      new Promise((resolve, reject) => {
+        const payload = JSON.stringify(body);
+        const req = http.request(
+          {
+            hostname: "127.0.0.1",
+            port,
+            path: "/mcp/",
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              "Content-Length": String(Buffer.byteLength(payload)),
+              Accept: "application/json, text/event-stream",
+              ...(sessionId ? { "mcp-session-id": sessionId } : {}),
+            },
+          },
+          (res) => {
+            res.resume();
+            res.on("end", () => {
+              const sidHeader = res.headers["mcp-session-id"];
+              resolve({
+                status: res.statusCode ?? 0,
+                sessionId: typeof sidHeader === "string" ? sidHeader : undefined,
+              });
+            });
+          },
+        );
+        req.on("error", reject);
+        req.write(payload);
+        req.end();
+      });
+
+    const initSession = async (): Promise<string> => {
+      const initRes = await postMcp({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "initialize",
+        params: {
+          protocolVersion: "2024-11-05",
+          capabilities: {},
+          clientInfo: { name: "raw-sessionful", version: "1.0.0" },
+        },
+      });
+      expect(initRes.status).toBe(200);
+      if (!initRes.sessionId) {
+        throw new Error("Missing mcp-session-id header");
+      }
+      const notifRes = await postMcp(
+        { jsonrpc: "2.0", method: "notifications/initialized" },
+        initRes.sessionId,
+      );
+      expect(notifRes.status).toBe(202);
+      return initRes.sessionId;
+    };
+
+    const readFirstNotification = (
+      sessionId: string,
+      lastEventId?: string,
+      timeoutMs = 2000,
+    ): Promise<string | null> =>
+      new Promise((resolve, reject) => {
+        let settled = false;
+        let raw = "";
+        const req = http.request(
+          {
+            hostname: "127.0.0.1",
+            port,
+            path: "/mcp/",
+            method: "GET",
+            headers: {
+              Accept: "text/event-stream",
+              "mcp-session-id": sessionId,
+              ...(lastEventId ? { "last-event-id": lastEventId } : {}),
+            },
+          },
+          (res) => {
+            if (res.statusCode !== 200) {
+              settled = true;
+              clearTimeout(timer);
+              res.resume();
+              resolve(null);
+              return;
+            }
+            res.setEncoding("utf8");
+            res.on("data", (chunk: string) => {
+              raw += chunk;
+              if (!settled && raw.includes("notifications/tools/list_changed")) {
+                settled = true;
+                clearTimeout(timer);
+                req.destroy();
+                resolve(raw);
+              }
+            });
+            res.on("error", () => undefined);
+          },
+        );
+        req.on("error", (err: NodeJS.ErrnoException) => {
+          if (!settled && err.code !== "ECONNRESET") {
+            settled = true;
+            clearTimeout(timer);
+            reject(err);
+          }
+        });
+        const timer = setTimeout(() => {
+          if (!settled) {
+            settled = true;
+            req.destroy();
+            resolve(null);
+          }
+        }, timeoutMs);
+        req.end();
+      });
+
+    const sidA = await initSession();
+    const firstStreamPromise = readFirstNotification(sidA);
+    await new Promise((r) => setTimeout(r, 50));
+    mcp.registerTool("resume_tool_1", "First extension tool", {}, async () => "one");
+
+    const raw1 = await firstStreamPromise;
+    expect(raw1).not.toBeNull();
+    const firstEventId = (raw1 ?? "")
+      .split(/\r?\n/)
+      .find((l) => l.startsWith("id:"))
+      ?.slice(3)
+      .trim();
+    expect(firstEventId).toBeTruthy();
+
+    // Wait for GET disconnect cleanup, then trigger a notification while sidA has no open GET stream
+    await new Promise((r) => setTimeout(r, 80));
+    mcp.registerTool("resume_tool_2", "Second extension tool", {}, async () => "two");
+
+    // Reconnect sidA with Last-Event-ID: missed notification replays immediately
+    const replayed = await readFirstNotification(sidA, firstEventId);
+    expect(replayed).toContain("notifications/tools/list_changed");
+
+    // Open a brand-new session sidB after resume_tool_2 and verify sidA's Last-Event-ID replays nothing into sidB
+    const sidB = await initSession();
+    const leaked = await readFirstNotification(sidB, firstEventId, 200);
+    expect(leaked).toBeNull();
+  });
 });

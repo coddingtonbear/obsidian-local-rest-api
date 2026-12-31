@@ -1,11 +1,19 @@
 {
   "extends": "./tsconfig.json",
   "compilerOptions": {
-    "types": ["jest", "node"],
+    "types": [
+      "jest",
+      "node"
+    ],
     "isolatedModules": true,
     "paths": {
-      "obsidian": ["./mocks/obsidian.ts"]
-    }
+      "obsidian": [
+        "./mocks/obsidian.ts"
+      ]
+    },
+    "allowJs": true
   },
-  "exclude": ["node_modules"]
+  "exclude": [
+    "node_modules"
+  ]
 }

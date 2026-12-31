@@ -2566,7 +2566,7 @@ describe("McpHandler", () => {
     // The sessionful leg answers on an SSE stream, so responses are read out of the
     // `event: message` frames rather than from a JSON body.
     function sseResult(text: string) {
-      const line = text.split("\n").find((l) => l.startsWith("data: "));
+      const line = text.split("\n").find((l) => l.startsWith("data: ") && l.slice("data: ".length).trim() !== "");
       if (!line) throw new Error(`No SSE data frame in response: ${text}`);
       return JSON.parse(line.slice("data: ".length));
     }
@@ -2846,7 +2846,7 @@ describe("McpHandler", () => {
     }
 
     function sseResult(text: string) {
-      const line = text.split("\n").find((l) => l.startsWith("data: "));
+      const line = text.split("\n").find((l) => l.startsWith("data: ") && l.slice("data: ".length).trim() !== "");
       if (!line) throw new Error(`No SSE data frame in response: ${text}`);
       return JSON.parse(line.slice("data: ".length));
     }
