@@ -13,6 +13,7 @@ import type {
   ToolAnnotations,
 } from "@modelcontextprotocol/server";
 import { NodeStreamableHTTPServerTransport, toNodeHandler, toWebRequest } from "@modelcontextprotocol/node";
+import { MemorySessionEventStore } from "mcp-session-map";
 import type { NodeMcpRequestHandler } from "@modelcontextprotocol/node";
 import { randomUUID } from "crypto";
 import { AsyncLocalStorage } from "async_hooks";
@@ -1025,6 +1026,7 @@ export class McpHandler {
       const { server, handles } = this.buildServer();
       const transport = new NodeStreamableHTTPServerTransport({
         sessionIdGenerator: () => randomUUID(),
+        eventStore: new MemorySessionEventStore(),
         onsessioninitialized: (id) => {
           this.sessions.set(id, { server, transport, handles });
         },

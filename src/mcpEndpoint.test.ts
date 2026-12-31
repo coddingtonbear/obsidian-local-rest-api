@@ -47,7 +47,7 @@ function sessionlessBody(
 
 // Read the JSON-RPC message out of a sessionful-leg SSE response.
 function sseResult(text: string) {
-  const line = text.split("\n").find((l) => l.startsWith("data: "));
+  const line = text.split("\n").find((l) => l.startsWith("data: ") && l.slice("data: ".length).trim() !== "");
   if (!line) throw new Error(`No SSE data frame in response: ${text}`);
   return JSON.parse(line.slice("data: ".length));
 }

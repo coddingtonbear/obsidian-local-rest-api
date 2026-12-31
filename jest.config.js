@@ -3,6 +3,7 @@ module.exports = {
   testEnvironment: "node",
   setupFiles: ["<rootDir>/jest.setup.js"],
   testPathIgnorePatterns: ["/node_modules/", "/src/integration/"],
+  transformIgnorePatterns: ["/node_modules/(?!mcp-session-map/)"],
   moduleNameMapper: {
     "^src/(.*)": "<rootDir>/src/$1",
     "^obsidian$": "<rootDir>/mocks/obsidian.ts",
@@ -16,7 +17,7 @@ module.exports = {
       "<rootDir>/node_modules/@modelcontextprotocol/sdk/dist/cjs/$1.js",
   },
   transform: {
-    "\\.ts$": ["ts-jest", { tsconfig: "tsconfig.test.json", diagnostics: false }],
+    "\\.[jt]s$": ["ts-jest", { tsconfig: "tsconfig.test.json", diagnostics: false }],
     "\\.ya?ml$": "<rootDir>/jest-raw-transformer.js",
   },
 };
